@@ -70,7 +70,7 @@ SELECT CAST(PARSE_JSON(js)['id'] AS INT) AS id FROM (VALUES ('{"id":3000000000}'
 
 SELECT TRY_CAST(PARSE_JSON(js)['id'] AS INT) AS id FROM (VALUES ('{"id":3000000000}')) AS t(js);
 
--- How Do I Move My JSON Queries Over?
+-- How Do I Migrate My JSON Queries?
 
 SELECT JSON_VALUE(js, '$.customer.name')                  AS a1,
        CAST(PARSE_JSON(js)['customer']['name'] AS STRING) AS a2,
