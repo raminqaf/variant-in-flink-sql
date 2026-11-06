@@ -40,3 +40,12 @@ GROUP BY event['customer'];
 
 -- Fails with: ValidationException: SQL validation failed. From line 2, column 46 to line 2, column 68: Cannot apply '=' to arguments of type '<VARIANT> = <CHAR(5)>'. Supported form(s): '<COMPARABLE_TYPE> = <COMPARABLE_TYPE>'
 SELECT event_id FROM restaurant_events WHERE event['type'] = 'order';
+
+-- Fails with: ValidationException: Invalid primary key 'PK_customer'. Column 'customer' of type VARIANT has no equality.
+CREATE TABLE customer_events (
+  customer VARIANT,
+  events   BIGINT,
+  PRIMARY KEY (customer) NOT ENFORCED
+) WITH (
+  'connector' = 'blackhole'
+);

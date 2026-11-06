@@ -69,6 +69,13 @@ FROM restaurant_events WHERE event_id = 4;
 
 -- How Do I Cast Typed Columns to a VARIANT?
 
+CREATE TEMPORARY VIEW timed_events AS
+SELECT event_id, CAST(event_time AS VARIANT) AS t
+FROM restaurant_events;
+
+SELECT event_id, t, CAST(t AS TIMESTAMP(3)) AS event_time, CAST(t AS DATE) AS event_date
+FROM timed_events WHERE event_id = 1;
+
 CREATE TEMPORARY VIEW enriched_events AS
 SELECT
   event_id,
@@ -76,15 +83,10 @@ SELECT
   PARSE_JSON(JSON_OBJECT('event_id' VALUE event_id, 'event_time' VALUE event_time))              AS via_json
 FROM restaurant_events;
 
-SELECT CAST(ROW(event_id, event_time) AS VARIANT) AS unnamed FROM restaurant_events WHERE event_id = 1;
-
 SELECT event_id, via_cast FROM enriched_events WHERE event_id = 1;
 
 SELECT TRY_CAST(via_cast['event_time'] AS TIMESTAMP(3)) AS via_cast,
        TRY_CAST(via_json['event_time'] AS TIMESTAMP(3)) AS via_json
-FROM enriched_events WHERE event_id = 1;
-
-SELECT CAST(via_cast['event_time'] AS DATE) AS as_date, CAST(via_cast['event_time'] AS TIME(0)) AS as_time
 FROM enriched_events WHERE event_id = 1;
 
 -- How Do I Migrate My JSON String Queries to VARIANT?
