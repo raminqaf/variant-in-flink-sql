@@ -50,7 +50,7 @@ FROM restaurant_events WHERE event_id = 4;
 SELECT TRY_CAST(event AS ROW<type STRING, code STRING, phone STRING>) AS r
 FROM restaurant_events WHERE event_id = 4;
 
--- Why Does CAST Reject the String "5"? The first of these prints the same value twice.
+-- What Can a VARIANT Value Cast To? The first of these prints the same value twice.
 
 SELECT PARSE_JSON(js) AS v, TYPEOF(PARSE_JSON(js)['stars']) AS stars_type
 FROM (VALUES ('{"stars":5}'), ('{"stars":"5"}')) AS t(js);
@@ -65,10 +65,13 @@ SELECT CAST(PARSE_JSON(js)['stars'] AS INT) AS stars FROM (VALUES ('{"stars":"5"
 
 SELECT CAST(CAST(PARSE_JSON(js)['stars'] AS STRING) AS INT) AS stars FROM (VALUES ('{"stars":"5"}')) AS t(js);
 
--- Fails on purpose.
-SELECT CAST(PARSE_JSON(js)['id'] AS INT) AS id FROM (VALUES ('{"id":3000000000}')) AS t(js);
+SELECT CAST(event['customer']['id'] AS BIGINT) AS id_bigint,
+       CAST(event['total'] AS DOUBLE)          AS total_double,
+       TRY_CAST(event['total'] AS INT)         AS total_int
+FROM restaurant_events WHERE event_id = 1;
 
-SELECT TRY_CAST(PARSE_JSON(js)['id'] AS INT) AS id FROM (VALUES ('{"id":3000000000}')) AS t(js);
+-- Fails on purpose.
+SELECT CAST(event['total'] AS INT) AS total_int FROM restaurant_events WHERE event_id = 1;
 
 -- How Do I Migrate My JSON Queries?
 
@@ -124,7 +127,7 @@ SELECT event_id,
        CAST(event['total'] AS STRING) AS total_as_string
 FROM restaurant_events;
 
--- How Do I Build a VARIANT from Typed Columns?
+-- How Do I Cast Typed Columns to a VARIANT?
 
 CREATE TEMPORARY VIEW enriched_events AS
 SELECT
