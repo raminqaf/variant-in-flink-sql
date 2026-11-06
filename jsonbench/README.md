@@ -35,19 +35,19 @@ Once 2.4.0 is out, pass `2.4.0` as the fourth argument of `bench_all.sh`. Try 1 
 
 ## Our results
 
-Apple M5 Max with 18 cores and 36 GB. Batch mode on a local cluster in one JVM, parallelism 18, `-Xmx6g`. Flink 2.3.0 and `release-2.4` at commit `7b23995d7d2`, JDK 17. 9,999,994 events in 18 parts, 4.7 GB in total. Best of 3 runs. All five setups returned the same rows.
+Apple M5 Max with 18 cores and 36 GB, with other apps closed and almost no swapping during the run. Batch mode on a local cluster in one JVM, parallelism 18, `-Xmx6g`. Flink 2.3.0 from Maven Central, and the Flink 2.4 snapshot from the Apache snapshots repository, built from `release-2.4` at commit `937347e`. JDK 17. 9,999,994 events in 18 parts, 4.8 GB in total. Best of 3 runs. All five setups returned the same rows.
 
 | Query        | 2.3-string | 2.3-variant-detour | 2.4-string | 2.4-variant-cast | 2.4-variant-detour |
 |--------------|------------|--------------------|------------|------------------|--------------------|
-| Q1, 1 field  | 4.53 s     | 4.45 s             | 4.09 s     | 2.77 s           | 4.98 s             |
-| Q2, 4 fields | 9.76 s     | 13.37 s            | 8.75 s     | 3.85 s           | 15.14 s            |
-| Q3, 5 fields | 20.72 s    | 18.49 s            | 10.27 s    | 2.81 s           | 14.06 s            |
-| Q4, 5 fields | 9.59 s     | 13.68 s            | 7.88 s     | 2.55 s           | 11.48 s            |
-| Q5, 5 fields | 9.35 s     | 12.90 s            | 8.03 s     | 2.46 s           | 11.64 s            |
-| Total        | 53.95 s    | 62.89 s            | 39.02 s    | 14.44 s          | 57.29 s            |
+| Q1, 1 field  | 3.29 s     | 3.91 s             | 4.35 s     | 2.15 s           | 4.99 s             |
+| Q2, 4 fields | 7.68 s     | 12.62 s            | 9.44 s     | 2.83 s           | 16.44 s            |
+| Q3, 5 fields | 18.94 s    | 18.76 s            | 10.56 s    | 2.18 s           | 16.76 s            |
+| Q4, 5 fields | 7.74 s     | 10.57 s            | 7.87 s     | 2.01 s           | 12.51 s            |
+| Q5, 5 fields | 7.70 s     | 10.71 s            | 7.16 s     | 2.03 s           | 12.81 s            |
+| Total        | 45.35 s    | 56.56 s            | 39.39 s    | 11.21 s          | 63.52 s            |
 
-On 2.4, `CAST` on a VARIANT ran all five queries in 14.44 s, against 39.02 s for `JSON_VALUE`. That is 2.7 times faster. `CAST` stays at 2.5 to 3.9 s per query, however many fields the query reads. `JSON_VALUE` takes 4.1 s for one field and 8 to 10 s for four or five.
+On 2.4, `CAST` on a VARIANT ran all five queries in 11.21 s, against 39.39 s for `JSON_VALUE`. That is 3.5 times faster in this run. Two more runs of the two 2.4 setups gave 38.41 s against 11.56 s, and 35.80 s against 11.27 s, so 3.3 and 3.2 times. `CAST` stays at 2.0 to 2.8 s per query, however many fields the query reads. `JSON_VALUE` takes 4.4 s for one field and 7.2 to 10.6 s for four or five.
 
 Compare setups on the same version. The step from `2.3-string` to `2.4-string` is not a VARIANT effect. Flink 2.4 also made `JSON_VALUE` share one parse per row, see [FLINK-39638](https://issues.apache.org/jira/browse/FLINK-39638).
 
-Other apps were running and using swap during the run. The three runs of `2.4-string` and of `2.4-variant-cast` each stayed within about 20%. Some detour runs varied up to 3x.
+The `JSON_VALUE` side varies more between runs, up to about 10% in total. The `CAST` side stays within about 3%. An earlier run, on the same laptop while it was swapping, measured 2.7 times. Run on a quiet machine, the `release-2.4` build from that run takes the same time for `CAST` as the current one, so the difference came from the machine.
