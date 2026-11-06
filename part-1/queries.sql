@@ -11,7 +11,7 @@ SELECT event_id,
        JSON_VALUE(js, '$.total')         AS total
 FROM events_as_text;
 
--- How Do I Turn JSON into a VARIANT?
+-- How Do I Turn a JSON String into a VARIANT?
 
 CREATE TEMPORARY VIEW restaurant_events AS
 SELECT event_id, event_time, PARSE_JSON(js) AS event
@@ -87,7 +87,7 @@ FROM enriched_events WHERE event_id = 1;
 SELECT CAST(via_cast['event_time'] AS DATE) AS as_date, CAST(via_cast['event_time'] AS TIME(0)) AS as_time
 FROM enriched_events WHERE event_id = 1;
 
--- How Do I Migrate My JSON Queries?
+-- How Do I Migrate My JSON String Queries to VARIANT?
 
 SELECT JSON_VALUE(js, '$.customer.name')                  AS a1,
        CAST(PARSE_JSON(js)['customer']['name'] AS STRING) AS a2,

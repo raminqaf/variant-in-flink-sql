@@ -26,7 +26,7 @@ SELECT CAST(PARSE_JSON(js)['stars'] AS INT) AS stars FROM (VALUES ('{"stars":"5"
 -- Fails with: TableRuntimeException: Casting the VARIANT value 24.5 to INTEGER would lose precision. Cast it to a type that holds the value exactly first, then narrow if needed.
 SELECT CAST(event['total'] AS INT) AS total_int FROM restaurant_events WHERE event_id = 1;
 
--- How Do I Migrate My JSON Queries?
+-- How Do I Migrate My JSON String Queries to VARIANT?
 
 -- Fails with: JsonEOFException: Unexpected end-of-input within/between Object entries at [Source: UNKNOWN; line: 1, column: 6]
 SELECT PARSE_JSON(js) AS v FROM (VALUES ('{"a":')) AS t(js);
