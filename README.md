@@ -2,12 +2,13 @@
 
 Examples for a blog series about the VARIANT type in Apache Flink SQL. A VARIANT holds semi-structured data such as JSON in a binary form, so Flink reads a field without parsing text again.
 
-| Path         | What it holds                                                                     |
-|--------------|-----------------------------------------------------------------------------------|
-| `setup.sql`  | Session settings and the four restaurant events the posts use, as JSON text.      |
-| `jsonbench/` | The benchmark behind the speedup: VARIANT with `CAST` against JSON strings.       |
+| Path         | What it holds                                                                |
+|--------------|------------------------------------------------------------------------------|
+| `part-1/`    | The queries of part 1, in the order of the post.                             |
+| `setup.sql`  | Session settings and the four restaurant events the posts use, as JSON text. |
+| `jsonbench/` | The benchmark behind the speedup: VARIANT with `CAST` against JSON strings.  |
 
-The SQL of each post gets its own folder as the posts come out.
+Each post gets its own folder with its queries.
 
 ## Get a Flink 2.4 SQL prompt
 
