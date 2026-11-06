@@ -90,6 +90,15 @@ SELECT JSON_VALUE(js, '$.a') AS a, TRY_PARSE_JSON(js) AS v FROM (VALUES ('{"a":'
 -- Fails on purpose.
 SELECT PARSE_JSON(js) AS v FROM (VALUES ('{"a":')) AS t(js);
 
+-- How Do I Query XML?
+
+SELECT CAST(o['order']['customer']['name'] AS STRING)              AS customer,
+       CAST(o['order']['item'][1] AS STRING)                       AS first_item,
+       CAST(CAST(o['order']['total'] AS STRING) AS DECIMAL(10, 2)) AS total
+FROM (
+  SELECT PARSE_XML('<order id="5"><customer><name>Dana</name><id>11</id></customer><item>Burger</item><item>Fries</item><total>12.50</total></order>') AS o
+);
+
 -- What Can't I Do with a VARIANT?
 
 -- Fails on purpose.
@@ -115,7 +124,7 @@ SELECT event_id,
        CAST(event['total'] AS STRING) AS total_as_string
 FROM restaurant_events;
 
--- How Do I Build a VARIANT from Typed Columns or XML?
+-- How Do I Build a VARIANT from Typed Columns?
 
 CREATE TEMPORARY VIEW enriched_events AS
 SELECT
@@ -131,10 +140,3 @@ SELECT CAST(ROW(event_id, event_time) AS VARIANT) AS unnamed FROM restaurant_eve
 SELECT TRY_CAST(via_cast['event_time'] AS TIMESTAMP(3)) AS via_cast,
        TRY_CAST(via_json['event_time'] AS TIMESTAMP(3)) AS via_json
 FROM enriched_events WHERE event_id = 1;
-
-SELECT CAST(o['order']['customer']['name'] AS STRING)              AS customer,
-       CAST(o['order']['item'][1] AS STRING)                       AS first_item,
-       CAST(CAST(o['order']['total'] AS STRING) AS DECIMAL(10, 2)) AS total
-FROM (
-  SELECT PARSE_XML('<order id="5"><customer><name>Dana</name><id>11</id></customer><item>Burger</item><item>Fries</item><total>12.50</total></order>') AS o
-);
