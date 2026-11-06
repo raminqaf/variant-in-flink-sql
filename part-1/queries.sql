@@ -3,7 +3,7 @@
 --   ./bin/sql-client.sh -i setup.sql -f part-1/queries.sql
 -- The statements that fail on purpose are in errors.sql.
 
--- Four Restaurant Events: reading JSON text with JSON_VALUE
+-- How Do I Query a JSON String Without VARIANT?
 
 SELECT event_id,
        JSON_VALUE(js, '$.type')          AS type,
