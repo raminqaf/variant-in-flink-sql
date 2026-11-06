@@ -1,0 +1,1 @@
+CREATE TEMPORARY VIEW bluesky AS SELECT PARSE_JSON(j) AS v FROM bluesky_raw
