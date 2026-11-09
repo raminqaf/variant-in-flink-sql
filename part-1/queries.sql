@@ -3,7 +3,7 @@
 --   ./bin/sql-client.sh -i setup.sql -f part-1/queries.sql
 -- The statements that fail on purpose are in errors.sql.
 
--- How Do I Query a JSON String Without VARIANT?
+-- Querying JSON Strings with JSON_VALUE
 
 SELECT event_id,
        JSON_VALUE(js, '$.type')          AS type,
@@ -11,7 +11,7 @@ SELECT event_id,
        JSON_VALUE(js, '$.total')         AS total
 FROM events_as_text;
 
--- How Do I Turn a JSON String into a VARIANT?
+-- Turning a JSON String into a VARIANT
 
 CREATE TEMPORARY VIEW restaurant_events AS
 SELECT event_id, event_time, PARSE_JSON(js) AS event
@@ -19,7 +19,7 @@ FROM events_as_text;
 
 SELECT event_id, event FROM restaurant_events;
 
--- How Do I Read a Field?
+-- Reading Fields
 
 SELECT event_id,
        event['type']             AS type,
@@ -35,7 +35,7 @@ SELECT TYPEOF(event_id)       AS event_id,
        TYPEOF(event['total']) AS total
 FROM restaurant_events WHERE event_id = 1;
 
--- How Do I Get a Typed Value Out?
+-- Getting Typed Values with CAST
 
 SELECT SUM(CAST(event['total'] AS DECIMAL(10, 2))) AS revenue
 FROM restaurant_events
@@ -47,7 +47,7 @@ FROM restaurant_events WHERE event_id IN (1, 2, 3);
 SELECT TRY_CAST(event AS ROW<type STRING, code STRING, phone STRING>) AS r
 FROM restaurant_events WHERE event_id = 4;
 
--- What Can a VARIANT Value Cast To? The first query prints the same value twice.
+-- Casting Rules. The first query prints the same value twice.
 
 SELECT PARSE_JSON(js) AS v, TYPEOF(PARSE_JSON(js)['stars']) AS stars_type
 FROM (VALUES ('{"stars":5}'), ('{"stars":"5"}')) AS t(js);
@@ -67,7 +67,7 @@ FROM restaurant_events WHERE event_id = 1;
 SELECT CAST(event['discount'] AS DOUBLE) AS discount_double, CAST(event['discount'] AS FLOAT) AS discount_float
 FROM restaurant_events WHERE event_id = 4;
 
--- How Do I Cast Typed Columns to a VARIANT?
+-- Casting Typed Columns to VARIANT
 
 CREATE TEMPORARY VIEW timed_events AS
 SELECT event_id, CAST(event_time AS VARIANT) AS t
@@ -89,7 +89,7 @@ SELECT TRY_CAST(via_cast['event_time'] AS TIMESTAMP(3)) AS via_cast,
        TRY_CAST(via_json['event_time'] AS TIMESTAMP(3)) AS via_json
 FROM enriched_events WHERE event_id = 1;
 
--- How Do I Migrate My JSON String Queries to VARIANT?
+-- Migrating JSON String Queries to VARIANT
 
 SELECT JSON_VALUE(js, '$.customer.name')                  AS a1,
        CAST(PARSE_JSON(js)['customer']['name'] AS STRING) AS a2,
@@ -106,7 +106,7 @@ SELECT JSON_VALUE(js, '$.stars' RETURNING INT) AS stars FROM (VALUES ('{"stars":
 
 SELECT JSON_VALUE(js, '$.a') AS a, TRY_PARSE_JSON(js) AS v FROM (VALUES ('{"a":')) AS t(js);
 
--- How Do I Query XML?
+-- Querying XML
 
 SELECT CAST(o['order']['customer']['name'] AS STRING)              AS customer,
        CAST(o['order']['item'][1] AS STRING)                       AS first_item,
@@ -115,7 +115,7 @@ FROM (
   SELECT PARSE_XML('<order id="5"><customer><name>Dana</name><id>11</id></customer><item>Burger</item><item>Fries</item><total>12.50</total></order>') AS o
 );
 
--- What Can't I Do with a VARIANT?
+-- Limits of VARIANT
 
 SELECT CAST(event['customer']['name'] AS STRING) AS customer, COUNT(*) AS events
 FROM restaurant_events
