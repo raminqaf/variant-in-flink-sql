@@ -17,12 +17,12 @@ exec > >(tee -a "$results/run.log") 2>&1
 # Keep the jars in the work dir, so a Flink snapshot installed into ~/.m2 by a local build can't be picked up.
 export MAVEN_ARGS="${MAVEN_ARGS:-} -Dmaven.repo.local=$work/m2"
 # Flink runs on JDK 17. BENCH_JAVA_HOME picks another JDK 17.
-export JAVA_HOME="${BENCH_JAVA_HOME:-$(/usr/libexec/java_home -v 17 2>/dev/null || true)}"
-[ -n "$JAVA_HOME" ] || { echo "Set BENCH_JAVA_HOME to a JDK 17."; exit 1; }
+JAVA_HOME="$(bash "$here/java17.sh")" || exit 1
+export JAVA_HOME
 swap_used() { sysctl -n vm.swapusage 2>/dev/null | sed 's/.*used = \([0-9.]*M\).*/\1/'; }
 
 echo "start $(date)"
-echo "machine: $(sysctl -n machdep.cpu.brand_string 2>/dev/null), $(sysctl -n hw.ncpu) cores, $(( $(sysctl -n hw.memsize) / 1073741824 )) GB, macOS $(sw_vers -productVersion 2>/dev/null)"
+echo "machine: $(bash "$here/machine.sh")"
 echo "repo: $(git -C "$here" rev-parse --short HEAD 2>/dev/null) $(git -C "$here" status --short | wc -l | tr -d ' ') changed files"
 echo "flink: $version, java: $("$JAVA_HOME/bin/java" -version 2>&1 | head -1), tries: $tries, swap used: $(swap_used), load: $(sysctl -n vm.loadavg)"
 echo "busiest processes:"; ps -Ao pcpu,rss,comm -r | head -6

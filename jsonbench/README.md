@@ -20,7 +20,7 @@ The JSONBench rules we kept: five fixed queries, three runs per query, loading n
 
 ## Run it
 
-You need a JDK 17, Maven, Python 3 and GNU split. On macOS, `brew install coreutils` provides GNU split. Until Flink 2.4.0 is released, Maven gets the 2.4 jars from the Apache snapshots repository.
+You need a JDK 17, Maven, Python 3 and GNU split. On macOS, `brew install coreutils` provides GNU split. On macOS the scripts find the JDK 17 themselves. On Linux they use `JAVA_HOME` if it points to a JDK 17 or later, and `BENCH_JAVA_HOME` overrides both. Until Flink 2.4.0 is released, Maven gets the 2.4 jars from the Apache snapshots repository.
 
 ```sh
 bash prepare_data.sh 10 18 ~/bench-10m                 # 10 files = 10M events, 18 parts = one per core
