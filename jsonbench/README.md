@@ -33,6 +33,49 @@ Once 2.4.0 is out, pass `2.4.0` as the fourth argument of `bench_all.sh`. Try 1 
 
 `prepare_data.sh` drops lines that are not valid JSON. 3 of the first 10M events hold a raw line break inside a string, so each arrives as two broken lines. `JSON_VALUE` reads them as NULL, while `PARSE_JSON` fails the job.
 
+## A VARIANT parsed once and stored
+
+`bench_stored.sh` measures the case the setups above leave out: the events were parsed into VARIANT once, at load time, and every query reads the stored VARIANT. The filesystem connector splits files at line breaks, and VARIANT bytes contain line breaks. So `StoredBench` stores each event as a framed record, a 4-byte length followed by the bytes, and reads the files with its own reader.
+
+| Setup                   | Reads                                    | Reads a field with                          |
+|-------------------------|------------------------------------------|---------------------------------------------|
+| `2.4-string`            | JSON lines, filesystem connector         | `JSON_VALUE(j, '$.commit.collection')`      |
+| `2.4-variant-cast`      | JSON lines, filesystem connector         | `CAST(v['commit']['collection'] AS STRING)` |
+| `framed-string`         | framed JSON text, `StoredBench`          | `JSON_VALUE(j, '$.commit.collection')`      |
+| `framed-variant-cast`   | framed JSON text, `StoredBench`          | `CAST(v['commit']['collection'] AS STRING)` |
+| `framed-stored-variant` | framed VARIANT bytes, `StoredBench`      | `CAST(v['commit']['collection'] AS STRING)` |
+
+In the first four setups `v` is `PARSE_JSON(j)`, as above. The first two repeat the published run. The two `framed-` text setups show what the reader itself costs. `framed-stored-variant` skips `PARSE_JSON`, because the stored bytes are what `PARSE_JSON` built at load time.
+
+```sh
+bash bench_stored.sh ~/bench-10m    # downloads, splits and frames the data first if they are missing
+```
+
+The run keeps the Mac awake with `caffeinate`, and writes `run.log` and `summary.txt` to `~/bench-10m/results-stored-<date>-<time>`. The log also shows the machine, the swap in use and the busiest processes at the start.
+
+## Reading from Kafka
+
+`bench_kafka.sh` reads the events from Kafka, where every event is one record. A stored VARIANT then needs no custom reader: the `raw` format reads its bytes with `'raw.variant-encoding' = 'binary'`.
+
+| Setup                  | Reads                                   | Reads a field with                          |
+|------------------------|-----------------------------------------|---------------------------------------------|
+| `2.4-string`           | JSON lines, filesystem connector        | `JSON_VALUE(j, '$.commit.collection')`      |
+| `2.4-variant-cast`     | JSON lines, filesystem connector        | `CAST(v['commit']['collection'] AS STRING)` |
+| `kafka-string`         | JSON text topic, `raw` as `STRING`      | `JSON_VALUE(j, '$.commit.collection')`      |
+| `kafka-variant-cast`   | JSON text topic, `raw` as `STRING`      | `CAST(v['commit']['collection'] AS STRING)` |
+| `kafka-format-variant` | JSON text topic, `raw` as `VARIANT`     | `CAST(v['commit']['collection'] AS STRING)` |
+| `kafka-stored-variant` | VARIANT topic, `raw` with binary bytes  | `CAST(v['commit']['collection'] AS STRING)` |
+
+In `kafka-variant-cast` the query runs `PARSE_JSON(j)`. In `kafka-format-variant` the `raw` format parses the JSON while it reads the record. `kafka-stored-variant` parses nothing, because `load-kafka.sql` stored what `PARSE_JSON` built. The table definitions are in the `table-kafka-*.sql` files.
+
+Each Kafka setup also runs R1 after Q5. R1 writes every event to a `blackhole` sink, which drops it: `INSERT INTO sink SELECT v FROM bluesky`, or `SELECT j` in `kafka-string`. It reads no field and casts nothing, so it times reading alone. In `kafka-stored-variant` that is only reading the stored bytes. `summarize.py` prints R1 below the total of Q1 to Q5. The statements are in the `read-*.sql` files.
+
+```sh
+bash bench_kafka.sh ~/bench-10m    # downloads Kafka, starts a broker and loads both topics first if needed
+```
+
+The script runs one Kafka broker in KRaft mode with its data in `~/bench-10m/kafka`, and stops it at the end. Each topic has one partition per part, so each of the 18 readers reads one partition. The load checks that both topics hold every event and that the partitions are even. The Kafka setups use the same Flink jars as the file setups, plus the Kafka connector from the `kafka` Maven profile.
+
 ## Our results
 
 Apple M5 Max with 18 cores and 36 GB, with other apps closed and almost no swapping during the run. Batch mode on a local cluster in one JVM, parallelism 18, `-Xmx6g`. Flink 2.3.0 from Maven Central, and the Flink 2.4 snapshot from the Apache snapshots repository, built from `release-2.4` at commit `937347e`. JDK 17. 9,999,994 events in 18 parts, 4.8 GB in total. Best of 3 runs. All five setups returned the same rows.

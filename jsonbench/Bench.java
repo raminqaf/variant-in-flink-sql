@@ -1,4 +1,5 @@
 import org.apache.flink.configuration.Configuration;
+import org.apache.flink.runtime.util.EnvironmentInformation;
 import org.apache.flink.table.api.EnvironmentSettings;
 import org.apache.flink.table.api.TableEnvironment;
 import org.apache.flink.types.Row;
@@ -12,7 +13,7 @@ import java.util.List;
 /**
  * Runs the JSONBench queries against newline-delimited JSON files in Flink batch mode.
  *
- * <p>Usage: Bench &lt;data-dir&gt; &lt;view-sql&gt; &lt;queries.sql&gt; &lt;tries&gt;. The data is read as one
+ * <p>Usage: Bench &lt;data-dir&gt; &lt;view-sql&gt; &lt;queries.sql&gt; &lt;tries&gt; [read.sql]. The data is read as one
  * STRING column {@code j} through the filesystem connector and the raw format. The view SQL
  * defines {@code bluesky} on top of it, so each setup decides whether rows stay strings or become
  * VARIANT values. Queries are separated by lines starting with {@code -- Q}. Each query runs
@@ -40,16 +41,21 @@ public class Bench {
                         + dataDir
                         + "', 'format' = 'raw')");
         env.executeSql(viewSql);
+        if (args.length > 4) {
+            addReads(env, new String(Files.readAllBytes(Paths.get(args[4]))), queries);
+        }
+        System.out.println(
+                "INFO flink="
+                        + EnvironmentInformation.getVersion()
+                        + " commit="
+                        + EnvironmentInformation.getGitCommitIdAbbrev()
+                        + " java="
+                        + System.getProperty("java.version"));
 
         for (String[] q : queries) {
             for (int t = 1; t <= tries; t++) {
                 final long start = System.nanoTime();
-                final List<String> rows = new ArrayList<>();
-                try (CloseableIterator<Row> it = env.executeSql(q[1]).collect()) {
-                    while (it.hasNext()) {
-                        rows.add(it.next().toString());
-                    }
-                }
+                final List<String> rows = run(env, q[1]);
                 final long ms = (System.nanoTime() - start) / 1_000_000;
                 System.out.println("TIME " + q[0] + " try=" + t + " ms=" + ms);
                 if (t == 1) {
@@ -62,12 +68,61 @@ public class Bench {
         System.exit(0);
     }
 
-    private static List<String[]> parseQueries(String text) {
+    /**
+     * Runs one query and returns its rows. An {@code INSERT} returns no rows and is timed until its
+     * job finishes.
+     */
+    static List<String> run(TableEnvironment env, String sql) throws Exception {
+        final List<String> rows = new ArrayList<>();
+        if (sql.startsWith("INSERT")) {
+            env.executeSql(sql).await();
+            return rows;
+        }
+        try (CloseableIterator<Row> it = env.executeSql(sql).collect()) {
+            while (it.hasNext()) {
+                rows.add(it.next().toString());
+            }
+        }
+        return rows;
+    }
+
+    /**
+     * Adds the reads of a read file to the queries. The file creates its sink first, then names
+     * each {@code INSERT} into it with a {@code -- R} header. The reads run after the queries.
+     */
+    static void addReads(TableEnvironment env, String text, List<String[]> queries) {
+        for (String statement : statements(text.substring(0, text.indexOf("\n-- R")))) {
+            env.executeSql(statement);
+        }
+        queries.addAll(parseQueries(text));
+    }
+
+    /** Splits a file into statements at a semicolon that ends a line, and drops comment lines. */
+    static List<String> statements(String text) {
+        final List<String> out = new ArrayList<>();
+        final StringBuilder current = new StringBuilder();
+        for (String line : text.split("\n")) {
+            if (line.trim().startsWith("--")) {
+                continue;
+            }
+            current.append(line).append('\n');
+            if (line.trim().endsWith(";")) {
+                out.add(current.toString().trim().replaceAll(";$", ""));
+                current.setLength(0);
+            }
+        }
+        if (!current.toString().trim().isEmpty()) {
+            out.add(current.toString().trim());
+        }
+        return out;
+    }
+
+    static List<String[]> parseQueries(String text) {
         final List<String[]> out = new ArrayList<>();
         String name = null;
         StringBuilder sql = new StringBuilder();
         for (String line : text.split("\n")) {
-            if (line.startsWith("-- Q")) {
+            if (line.startsWith("-- Q") || line.startsWith("-- R")) {
                 if (name != null) {
                     out.add(new String[] {name, sql.toString().trim().replaceAll(";$", "")});
                 }

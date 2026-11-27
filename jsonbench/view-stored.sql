@@ -1,0 +1,1 @@
+CREATE TEMPORARY VIEW bluesky AS SELECT v FROM bluesky_raw

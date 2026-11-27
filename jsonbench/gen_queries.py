@@ -38,4 +38,15 @@ for name, fields in FIELDS.items():
     open(f"queries-{name}.sql", "w", encoding="utf-8").write(text)
 open("view-string.sql", "w").write("CREATE TEMPORARY VIEW bluesky AS SELECT j FROM bluesky_raw")
 open("view-variant.sql", "w").write("CREATE TEMPORARY VIEW bluesky AS SELECT PARSE_JSON(j) AS v FROM bluesky_raw")
-print("wrote queries-{string,variant-cast,variant-detour}.sql and view-{string,variant}.sql")
+# StoredBench gives bluesky_raw a VARIANT column v that was parsed once and stored.
+open("view-stored.sql", "w").write("CREATE TEMPORARY VIEW bluesky AS SELECT v FROM bluesky_raw")
+# KafkaBench runs these after Q5. The blackhole sink drops every row, so R1 times reading the events alone.
+READ = """-- The blackhole sink drops every row.
+CREATE TEMPORARY TABLE sink ({column}) WITH ('connector' = 'blackhole');
+
+-- R1 Read every event, no field and no CAST
+INSERT INTO sink SELECT {name} FROM bluesky;
+"""
+open("read-string.sql", "w").write(READ.format(column="j STRING", name="j"))
+open("read-variant.sql", "w").write(READ.format(column="v VARIANT", name="v"))
+print("wrote queries-{string,variant-cast,variant-detour}.sql, view-{string,variant,stored}.sql and read-{string,variant}.sql")

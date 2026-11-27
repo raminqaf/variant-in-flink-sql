@@ -23,4 +23,16 @@
     <dependency><groupId>org.apache.flink</groupId><artifactId>flink-clients</artifactId><version>${flink.version}</version></dependency>
     <dependency><groupId>org.apache.flink</groupId><artifactId>flink-connector-files</artifactId><version>${flink.version}</version></dependency>
   </dependencies>
+  <profiles>
+    <!-- Adds the Kafka connector for bench_kafka.sh. Pick its version with -Dkafka.connector.version. -->
+    <profile>
+      <id>kafka</id>
+      <properties>
+        <kafka.connector.version>5.1.0-2.3</kafka.connector.version>
+      </properties>
+      <dependencies>
+        <dependency><groupId>org.apache.flink</groupId><artifactId>flink-connector-kafka</artifactId><version>${kafka.connector.version}</version></dependency>
+      </dependencies>
+    </profile>
+  </profiles>
 </project>

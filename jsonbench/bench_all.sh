@@ -5,6 +5,9 @@
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 data="$1"; results="$2"; tries="${3:-3}"; new="${4:-2.4-SNAPSHOT}"
+# Flink runs on JDK 17. BENCH_JAVA_HOME picks another JDK 17.
+export JAVA_HOME="${BENCH_JAVA_HOME:-$(/usr/libexec/java_home -v 17 2>/dev/null || true)}"
+[ -n "$JAVA_HOME" ] || { echo "Set BENCH_JAVA_HOME to a JDK 17."; exit 1; }
 mkdir -p "$results"
 for s in "2.3.0 view-string.sql queries-string.sql 2.3-string" \
          "2.3.0 view-variant.sql queries-variant-detour.sql 2.3-variant-detour" \
