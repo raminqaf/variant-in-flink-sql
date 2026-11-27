@@ -1,3 +1,7 @@
+-- The five queries of JSONBench by ClickHouse, https://github.com/ClickHouse/JSONBench, adapted to Flink SQL.
+-- gen_queries.py writes one queries-*.sql file per setup from queries.template.sql.
+-- Licensed under CC BY-NC-SA 4.0, https://creativecommons.org/licenses/by-nc-sa/4.0/, unlike the rest of this repository.
+
 -- Q1 Top event types
 SELECT event, COUNT(*) AS cnt
 FROM (SELECT JSON_VALUE(JSON_STRING(v['commit']['collection']), '$') AS event FROM bluesky)

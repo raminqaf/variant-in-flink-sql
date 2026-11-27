@@ -49,3 +49,9 @@ If you haven't run Flink locally before, see [Local installation](https://nightl
 ```sql
 SELECT event_id, js FROM events_as_text;
 ```
+
+## License
+
+The SQL, the code and the docs in this repository are licensed under the [Apache License 2.0](LICENSE).
+
+The five JSONBench queries are the exception. `jsonbench/queries.template.sql` and the `jsonbench/queries-*.sql` files made from it are adapted from [JSONBench](https://github.com/ClickHouse/JSONBench) by ClickHouse, so they stay under its license, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). The Bluesky events are not part of this repository. `jsonbench/prepare_data.sh` downloads them from JSONBench.
