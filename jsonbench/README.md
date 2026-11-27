@@ -14,7 +14,7 @@ Every setup reads newline-delimited JSON files as one STRING column `j` and pars
 | `2.4-variant-cast`   | 2.4   | `CAST(v['commit']['collection'] AS STRING)`               |
 | `2.4-variant-detour` | 2.4   | the same detour as on 2.3                                 |
 
-`v` is `PARSE_JSON(j)`. Flink 2.3 has no `CAST` from VARIANT, so the detour through JSON text is its only way to a typed value. Every VARIANT setup pays for `PARSE_JSON` in every query. The benchmark does not cover a VARIANT that was parsed once and stored.
+`v` is `PARSE_JSON(j)`. Flink 2.3 has no `CAST` from VARIANT, so the detour through JSON text is its only way to a typed value. Every VARIANT setup pays for `PARSE_JSON` in every query. A VARIANT that was parsed once and stored is the next section.
 
 The JSONBench rules we kept: five fixed queries, three runs per query, loading not timed, and no flattening of the JSON at load time. JSONBench also drops the OS caches before each query. These runs don't, so all numbers are hot runs.
 
@@ -78,7 +78,63 @@ The script runs one Kafka broker in KRaft mode with its data in `~/bench-10m/kaf
 
 ## Our results
 
-Apple M5 Max with 18 cores and 36 GB, with other apps closed and almost no swapping during the run. Batch mode on a local cluster in one JVM, parallelism 18, `-Xmx6g`. Flink 2.3.0 from Maven Central, and the Flink 2.4 snapshot from the Apache snapshots repository, built from `release-2.4` at commit `937347e`. JDK 17. 9,999,994 events in 18 parts, 4.8 GB in total. Best of 3 runs. All five setups returned the same rows.
+All runs used an Apple M5 Max with 18 cores and 36 GB, in batch mode on a local cluster in one JVM, with parallelism 18, `-Xmx6g` and JDK 17.0.19. Flink 2.4 is the nightly snapshot of `release-2.4` from 26 November 2026, at commit `a008d6f`. The data is 9,999,994 events in 18 parts, 4.9 GB in total. Each number is the best of 3 runs. In every run, all setups returned the same rows.
+
+### JSON string against VARIANT
+
+This run is the one behind the chart in the post. It comes from the first two setups of `bench_kafka.sh`.
+
+| Query        | 2.4-string | 2.4-variant-cast |
+|--------------|------------|------------------|
+| Q1, 1 field  | 3.70 s     | 1.81 s           |
+| Q2, 4 fields | 8.85 s     | 2.60 s           |
+| Q3, 5 fields | 8.70 s     | 1.94 s           |
+| Q4, 5 fields | 8.19 s     | 1.84 s           |
+| Q5, 5 fields | 8.34 s     | 1.83 s           |
+| Total        | 37.78 s    | 10.02 s          |
+| R1, no field | 0.78 s     | 1.69 s           |
+
+On 2.4, `CAST` on a VARIANT ran the five queries in 10.02 s, against 37.78 s for `JSON_VALUE`. That is 3.8 times faster. The same two setups in the other two runs that day gave 35.15 s against 9.97 s, and 38.84 s against 10.10 s, so 3.5 and 3.8 times. `CAST` stays at 1.8 to 2.6 s per query, however many fields the query reads. `JSON_VALUE` takes 3.7 s for one field and 8.2 to 8.9 s for four or five.
+
+R1 reads every event and no field. Reading the JSON text takes 0.78 s, and running `PARSE_JSON` on every event takes 1.69 s. So the parse costs about 0.9 s per query, a third to half of each `VARIANT` query.
+
+The `JSON_VALUE` side varies more between runs, about 10% in total. The `CAST` side stays within about 1%. The JDK matters too: on JDK 11 the same nightly took 54.65 s for `JSON_VALUE` and 11.08 s for `CAST`. That's why the bench scripts run on a JDK 17.
+
+### A VARIANT parsed once and stored
+
+From `bench_stored.sh`. All three setups read framed files with the same reader.
+
+| Query        | framed-string | framed-variant-cast | framed-stored-variant |
+|--------------|---------------|---------------------|-----------------------|
+| Q1, 1 field  | 4.44 s        | 1.62 s              | 1.06 s                |
+| Q2, 4 fields | 8.77 s        | 2.34 s              | 1.62 s                |
+| Q3, 5 fields | 7.78 s        | 1.64 s              | 1.05 s                |
+| Q4, 5 fields | 7.50 s        | 1.60 s              | 0.92 s                |
+| Q5, 5 fields | 7.42 s        | 1.64 s              | 0.81 s                |
+| Total        | 35.91 s       | 8.83 s              | 5.47 s                |
+| R1, no field | 0.53 s        | 1.43 s              | 0.53 s                |
+
+Reading the stored VARIANT skips `PARSE_JSON`. The five queries took 5.47 s, against 8.83 s with `PARSE_JSON` in every query and 35.91 s with `JSON_VALUE`. So a stored VARIANT was 1.6 times faster than parsing in every query, and 6.6 times faster than `JSON_VALUE`. R1 shows where the time goes: reading the stored bytes takes 0.53 s, as long as reading the text, while parsing every event takes 1.43 s.
+
+### Reading from Kafka
+
+From `bench_kafka.sh`, with one local broker.
+
+| Query        | kafka-string | kafka-variant-cast | kafka-format-variant | kafka-stored-variant |
+|--------------|--------------|--------------------|----------------------|----------------------|
+| Q1, 1 field  | 5.85 s       | 6.04 s             | 6.19 s               | 5.94 s               |
+| Q2, 4 fields | 9.57 s       | 6.67 s             | 6.90 s               | 6.29 s               |
+| Q3, 5 fields | 7.08 s       | 6.03 s             | 6.14 s               | 5.92 s               |
+| Q4, 5 fields | 6.73 s       | 5.94 s             | 5.93 s               | 5.87 s               |
+| Q5, 5 fields | 6.78 s       | 6.03 s             | 5.91 s               | 5.71 s               |
+| Total        | 36.01 s      | 30.71 s            | 31.07 s              | 29.73 s              |
+| R1, no field | 5.74 s       | 5.84 s             | 5.74 s               | 5.57 s               |
+
+From Kafka, every setup spends most of its time reading the topic. R1 takes 5.6 to 5.8 s in every setup, so the five queries spend about 28 s just reading. The stored VARIANT was 1.2 times faster than `JSON_VALUE`, 29.73 s against 36.01 s. Parsing the JSON in the `raw` format or with `PARSE_JSON` in the query cost about the same.
+
+### Flink 2.3 against 2.4
+
+An earlier run on 6 November ran all five setups of `bench_all.sh`, with the 2.4 snapshot built from `release-2.4` at commit `937347e`:
 
 | Query        | 2.3-string | 2.3-variant-detour | 2.4-string | 2.4-variant-cast | 2.4-variant-detour |
 |--------------|------------|--------------------|------------|------------------|--------------------|
@@ -89,8 +145,4 @@ Apple M5 Max with 18 cores and 36 GB, with other apps closed and almost no swapp
 | Q5, 5 fields | 7.70 s     | 10.71 s            | 7.16 s     | 2.03 s           | 12.81 s            |
 | Total        | 45.35 s    | 56.56 s            | 39.39 s    | 11.21 s          | 63.52 s            |
 
-On 2.4, `CAST` on a VARIANT ran all five queries in 11.21 s, against 39.39 s for `JSON_VALUE`. That is 3.5 times faster in this run. Two more runs of the two 2.4 setups gave 38.41 s against 11.56 s, and 35.80 s against 11.27 s, so 3.3 and 3.2 times. `CAST` stays at 2.0 to 2.8 s per query, however many fields the query reads. `JSON_VALUE` takes 4.4 s for one field and 7.2 to 10.6 s for four or five.
-
-Compare setups on the same version. The step from `2.3-string` to `2.4-string` is not a VARIANT effect. Flink 2.4 also made `JSON_VALUE` share one parse per row, see [FLINK-39638](https://issues.apache.org/jira/browse/FLINK-39638).
-
-The `JSON_VALUE` side varies more between runs, up to about 10% in total. The `CAST` side stays within about 3%. An earlier run, on the same laptop while it was swapping, measured 2.7 times. Run on a quiet machine, the `release-2.4` build from that run takes the same time for `CAST` as the current one, so the difference came from the machine.
+Compare setups on the same version. The step from `2.3-string` to `2.4-string` is not a VARIANT effect. Flink 2.4 also made `JSON_VALUE` calls on the same string share one parse, see [FLINK-39638](https://issues.apache.org/jira/browse/FLINK-39638).
