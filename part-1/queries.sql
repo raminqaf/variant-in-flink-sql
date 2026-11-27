@@ -1,110 +1,80 @@
--- Queries from part 1, "Querying Semi-Structured Data in Flink SQL with VARIANT".
+-- Queries from part 1, "3x Faster Queries on Semi-Structured Data with VARIANT".
 -- Every statement here succeeds, in the order of the post. Run them all with:
 --   ./bin/sql-client.sh -i setup.sql -f part-1/queries.sql
--- The statements that fail on purpose are in errors.sql.
+-- The statements that fail on purpose are in errors.sql. The orders_from_json table and the Kafka section are in kafka.sql.
 
--- Querying JSON Strings with JSON_VALUE
+-- Three Ways to Hold JSON
 
-SELECT event_id,
-       JSON_VALUE(js, '$.type')          AS type,
-       JSON_VALUE(js, '$.customer.name') AS customer,
-       JSON_VALUE(js, '$.total')         AS total
-FROM events_as_text;
+SELECT JSON_VALUE(js, '$.total') AS total
+FROM (VALUES ('{"type":"order","customer":{"name":"Alice","id":7},"items":["Pizza","Pasta"],"total":24.50}')) AS t(js);
 
--- Turning a JSON String into a VARIANT
+SELECT PARSE_JSON(js)['total'] AS total
+FROM (VALUES ('{"type":"order","customer":{"name":"Alice","id":7},"items":["Pizza","Pasta"],"total":24.50}')) AS t(js);
 
-CREATE TEMPORARY VIEW restaurant_events AS
-SELECT event_id, event_time, PARSE_JSON(js) AS event
-FROM events_as_text;
+-- How to Read Fields of a VARIANT
 
-SELECT event_id, event FROM restaurant_events;
+SELECT v['type']             AS type,
+       v['customer']['name'] AS customer,
+       v['items'][1]         AS first_item,
+       v['total']            AS total
+FROM (VALUES
+  (PARSE_JSON('{"type":"order","customer":{"name":"Alice","id":7},"items":["Pizza","Pasta"],"total":24.50}')),
+  (PARSE_JSON('{"type":"review","customer":{"id":7,"name":"Alice"},"item":"Pizza","stars":5}'))
+) AS t(v);
 
--- Reading Fields
+SELECT (v).customer.name AS customer
+FROM (VALUES (PARSE_JSON('{"type":"order","customer":{"name":"Alice","id":7},"items":["Pizza","Pasta"],"total":24.50}'))) AS t(v);
 
-SELECT event_id,
-       event['type']             AS type,
-       event['customer']['name'] AS customer,
-       event['items'][1]         AS first_item,
-       event['total']            AS total
-FROM restaurant_events;
+SELECT TYPEOF(v['type'])  AS type,
+       TYPEOF(v['total']) AS total
+FROM (VALUES (PARSE_JSON('{"type":"order","customer":{"name":"Alice","id":7},"items":["Pizza","Pasta"],"total":24.50}'))) AS t(v);
 
-SELECT (event).customer.name AS customer FROM restaurant_events WHERE event_id = 1;
+-- Casting VARIANT Fields to Flink SQL Types
 
-SELECT TYPEOF(event_id)       AS event_id,
-       TYPEOF(event['type'])  AS type,
-       TYPEOF(event['total']) AS total
-FROM restaurant_events WHERE event_id = 1;
+SELECT SUM(CAST(v['total'] AS DECIMAL(10, 2))) AS revenue
+FROM (VALUES
+  (PARSE_JSON('{"type":"order","customer":{"name":"Alice","id":7},"items":["Pizza","Pasta"],"total":24.50}')),
+  (PARSE_JSON('{"type":"review","customer":{"id":7,"name":"Alice"},"item":"Pizza","stars":5}'))
+) AS t(v)
+WHERE CAST(v['type'] AS STRING) = 'order';
 
--- Getting Typed Values with CAST
+SELECT CAST(PARSE_JSON('{"id":7,"name":"Alice"}') AS ROW<name STRING, id INT>) AS customer;
 
-SELECT SUM(CAST(event['total'] AS DECIMAL(10, 2))) AS revenue
-FROM restaurant_events
-WHERE CAST(event['type'] AS STRING) = 'order';
+-- The object lacks name, so CAST fails, see errors.sql, and TRY_CAST returns NULL.
+SELECT TRY_CAST(PARSE_JSON('{"id":7}') AS ROW<name STRING, id INT>) AS customer;
 
-SELECT event_id, CAST(event['customer'] AS ROW<name STRING, id INT>) AS customer
-FROM restaurant_events WHERE event_id IN (1, 2, 3);
+-- Casting Rules. v is the paid order from the table in the post.
 
-SELECT TRY_CAST(event AS ROW<type STRING, code STRING, phone STRING>) AS r
-FROM restaurant_events WHERE event_id = 4;
+SELECT CAST(CAST(v['paid'] AS BOOLEAN) AS INT) AS paid,
+       CAST(v['customer']['id'] AS BIGINT)     AS customer_id,
+       CAST(v['total'] AS DOUBLE)              AS total_double,
+       TRY_CAST(v['total'] AS INT)             AS total_int
+FROM (VALUES (PARSE_JSON('{"type":"order","paid":true,"customer":{"id":3000000000},"total":24.50}'))) AS t(v);
 
--- Casting Rules. The first query prints the same value twice.
+-- Casting Flink SQL Types to VARIANT
 
-SELECT PARSE_JSON(js) AS v, TYPEOF(PARSE_JSON(js)['stars']) AS stars_type
-FROM (VALUES ('{"stars":5}'), ('{"stars":"5"}')) AS t(js);
+SELECT CAST(7 AS VARIANT)                                AS id,
+       CAST(TIMESTAMP '2026-10-25 12:00:00' AS VARIANT) AS event_time,
+       CAST(ARRAY['Pizza', 'Pasta'] AS VARIANT)          AS items;
 
-SELECT JSON_STRING(PARSE_JSON(js)['stars']) AS stars_json
-FROM (VALUES ('{"stars":5}'), ('{"stars":"5"}')) AS t(js);
+-- Migrating JSON String Queries to VARIANT. Each pair of columns gives the same value.
 
-SELECT CAST(PARSE_JSON(js)['stars'] AS INT) AS stars FROM (VALUES ('{"stars":5}')) AS t(js);
+SELECT JSON_VALUE(js, '$.customer.name')                  AS name_from_string,
+       CAST(PARSE_JSON(js)['customer']['name'] AS STRING) AS name_from_variant,
+       JSON_VALUE(js, '$.total' RETURNING DECIMAL(10, 2)) AS total_from_string,
+       CAST(PARSE_JSON(js)['total'] AS DECIMAL(10, 2))    AS total_from_variant,
+       JSON_QUERY(js, '$.items')                          AS items_from_string,
+       JSON_STRING(PARSE_JSON(js)['items'])               AS items_from_variant
+FROM (VALUES ('{"type":"order","customer":{"name":"Alice","id":7},"items":["Pizza","Pasta"],"total":24.50}')) AS t(js);
 
-SELECT CAST(CAST(PARSE_JSON(js)['stars'] AS STRING) AS INT) AS stars FROM (VALUES ('{"stars":"5"}')) AS t(js);
-
-SELECT CAST(event['customer']['id'] AS BIGINT) AS id_bigint,
-       CAST(event['total'] AS DOUBLE)          AS total_double,
-       TRY_CAST(event['total'] AS INT)         AS total_int
-FROM restaurant_events WHERE event_id = 1;
-
-SELECT CAST(event['discount'] AS DOUBLE) AS discount_double, CAST(event['discount'] AS FLOAT) AS discount_float
-FROM restaurant_events WHERE event_id = 4;
-
--- Casting Typed Columns to VARIANT
-
-CREATE TEMPORARY VIEW timed_events AS
-SELECT event_id, CAST(event_time AS VARIANT) AS t
-FROM restaurant_events;
-
-SELECT event_id, t, CAST(t AS TIMESTAMP(3)) AS event_time, CAST(t AS DATE) AS event_date
-FROM timed_events WHERE event_id = 1;
-
-CREATE TEMPORARY VIEW enriched_events AS
-SELECT
-  event_id,
-  CAST(CAST(ROW(event_id, event_time) AS ROW<event_id INT, event_time TIMESTAMP(3)>) AS VARIANT) AS via_cast,
-  PARSE_JSON(JSON_OBJECT('event_id' VALUE event_id, 'event_time' VALUE event_time))              AS via_json
-FROM restaurant_events;
-
-SELECT event_id, via_cast FROM enriched_events WHERE event_id = 1;
-
-SELECT TRY_CAST(via_cast['event_time'] AS TIMESTAMP(3)) AS via_cast,
-       TRY_CAST(via_json['event_time'] AS TIMESTAMP(3)) AS via_json
-FROM enriched_events WHERE event_id = 1;
-
--- Migrating JSON String Queries to VARIANT
-
-SELECT JSON_VALUE(js, '$.customer.name')                  AS a1,
-       CAST(PARSE_JSON(js)['customer']['name'] AS STRING) AS a2,
-       JSON_VALUE(js, '$.total' RETURNING DECIMAL(10, 2)) AS b1,
-       CAST(PARSE_JSON(js)['total'] AS DECIMAL(10, 2))    AS b2,
-       JSON_QUERY(js, '$.items')                          AS c1,
-       JSON_STRING(PARSE_JSON(js)['items'])               AS c2
-FROM events_as_text WHERE event_id = 1;
-
-SELECT JSON_EXISTS(js, '$.coupon') AS exists_in_json, PARSE_JSON(js)['coupon'] IS NOT NULL AS not_null_in_variant
-FROM events_as_text WHERE event_id = 3;
-
-SELECT JSON_VALUE(js, '$.stars' RETURNING INT) AS stars FROM (VALUES ('{"stars":"5"}')) AS t(js);
-
-SELECT JSON_VALUE(js, '$.a') AS a, TRY_PARSE_JSON(js) AS v FROM (VALUES ('{"a":')) AS t(js);
+SELECT js,
+       JSON_EXISTS(js, '$.coupon')          AS exists_in_string,
+       PARSE_JSON(js)['coupon'] IS NOT NULL AS not_null_in_variant
+FROM (VALUES
+  ('{"total":24.50}'),
+  ('{"total":24.50,"coupon":null}'),
+  ('{"total":24.50,"coupon":"FALL2026"}')
+) AS t(js);
 
 -- Querying XML
 
@@ -115,19 +85,13 @@ FROM (
   SELECT PARSE_XML('<order id="5"><customer><name>Dana</name><id>11</id></customer><item>Burger</item><item>Fries</item><total>12.50</total></order>') AS o
 );
 
--- Limits of VARIANT
+-- Limits of VARIANT. Both columns print 1, but the first stores a TINYINT and the second a BIGINT.
 
-SELECT CAST(event['customer']['name'] AS STRING) AS customer, COUNT(*) AS events
-FROM restaurant_events
-GROUP BY CAST(event['customer']['name'] AS STRING);
+SELECT PARSE_JSON('1') AS parsed, CAST(CAST(1 AS BIGINT) AS VARIANT) AS cast_from_bigint;
 
-SELECT event_id,
-       event['coupon'] IS NULL                 AS coupon_is_null,
-       CAST(event['coupon'] AS STRING) IS NULL AS coupon_as_string_is_null,
-       event['tip'] IS NULL                    AS tip_is_null
-FROM restaurant_events WHERE event_id = 3;
-
-SELECT event_id,
-       event['coupon'] IS NOT NULL AND CAST(event['coupon'] AS STRING) IS NULL AS coupon_is_json_null,
-       CAST(event['total'] AS STRING) AS total_as_string
-FROM restaurant_events;
+SELECT CAST(v['customer']['name'] AS STRING) AS customer, COUNT(*) AS events
+FROM (VALUES
+  (PARSE_JSON('{"type":"order","customer":{"name":"Alice","id":7},"items":["Pizza","Pasta"],"total":24.50}')),
+  (PARSE_JSON('{"type":"review","customer":{"id":7,"name":"Alice"},"item":"Pizza","stars":5}'))
+) AS t(v)
+GROUP BY CAST(v['customer']['name'] AS STRING);

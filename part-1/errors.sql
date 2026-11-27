@@ -1,45 +1,46 @@
--- Queries from part 1, "Querying Semi-Structured Data in Flink SQL with VARIANT".
+-- Queries from part 1, "3x Faster Queries on Semi-Structured Data with VARIANT".
 -- Each statement here fails on purpose, with the error shown above it.
 -- The SQL client stops a file at the first error, so paste them one at a time.
--- In a new session started with -i setup.sql, create the view first:
 
-CREATE TEMPORARY VIEW restaurant_events AS
-SELECT event_id, event_time, PARSE_JSON(js) AS event
-FROM events_as_text;
+-- How to Read Fields of a VARIANT. The dot form needs parentheses around the VARIANT.
 
--- Reading Fields
+-- Fails with: ValidationException: SQL validation failed. From line 1, column 8 to line 1, column 17: Table 'v.customer' not found
+SELECT v.customer.name AS customer
+FROM (VALUES (PARSE_JSON('{"type":"order","customer":{"name":"Alice","id":7},"items":["Pizza","Pasta"],"total":24.50}'))) AS t(v);
 
--- Fails with: ValidationException: SQL validation failed. From line 2, column 8 to line 2, column 12: Table 'event' not found
-SELECT event.customer AS customer FROM restaurant_events WHERE event_id = 1;
+-- Casting VARIANT Fields to Flink SQL Types. The object lacks name.
 
--- Getting Typed Values with CAST
+-- Fails with: TableRuntimeException: Cannot cast the VARIANT object to ROW<`name` STRING, `id` INT> because the field 'name' is not present in the VARIANT.
+SELECT CAST(PARSE_JSON('{"id":7}') AS ROW<name STRING, id INT>) AS customer;
 
--- Fails with: TableRuntimeException: Cannot cast the VARIANT object to ROW<`type` STRING, `code` STRING, `phone` STRING> because the field 'phone' is not present in the VARIANT.
-SELECT CAST(event AS ROW<type STRING, code STRING, phone STRING>) AS r
-FROM restaurant_events WHERE event_id = 4;
+-- Casting Rules. v is the paid order from the table in the post.
 
--- Casting Rules. The first query prints the same value twice.
+-- Fails with: TableRuntimeException: Cannot cast a VARIANT BOOLEAN value to INTEGER. A VARIANT cast does not change the type of the stored value, so cast it to its own type first and then convert with a regular cast.
+SELECT CAST(v['paid'] AS INT) AS paid
+FROM (VALUES (PARSE_JSON('{"type":"order","paid":true,"customer":{"id":3000000000},"total":24.50}'))) AS t(v);
 
--- Fails with: TableRuntimeException: Cannot cast a VARIANT STRING value to INTEGER. A VARIANT cast does not change the type of the stored value, so cast it to its own type first and then convert with a regular cast.
-SELECT CAST(PARSE_JSON(js)['stars'] AS INT) AS stars FROM (VALUES ('{"stars":"5"}')) AS t(js);
+-- Fails with: TableRuntimeException: Casting the VARIANT value 3000000000 to INTEGER overflowed.
+SELECT CAST(v['customer']['id'] AS INT) AS customer_id
+FROM (VALUES (PARSE_JSON('{"type":"order","paid":true,"customer":{"id":3000000000},"total":24.50}'))) AS t(v);
 
 -- Fails with: TableRuntimeException: Casting the VARIANT value 24.5 to INTEGER would lose precision. Cast it to a type that holds the value exactly first, then narrow if needed.
-SELECT CAST(event['total'] AS INT) AS total_int FROM restaurant_events WHERE event_id = 1;
-
--- Migrating JSON String Queries to VARIANT
-
--- Fails with: JsonEOFException: Unexpected end-of-input within/between Object entries at [Source: UNKNOWN; line: 1, column: 6]
-SELECT PARSE_JSON(js) AS v FROM (VALUES ('{"a":')) AS t(js);
+SELECT CAST(v['total'] AS INT) AS total
+FROM (VALUES (PARSE_JSON('{"type":"order","paid":true,"customer":{"id":3000000000},"total":24.50}'))) AS t(v);
 
 -- Limits of VARIANT
 
 -- Fails with: ValidationException: Column 'customer' of type VARIANT cannot be used as a grouping key, because the type has no equality. Cast the value to a comparable type first.
-SELECT event['customer'] AS customer, COUNT(*) AS events
-FROM restaurant_events
-GROUP BY event['customer'];
+SELECT v['customer'] AS customer, COUNT(*) AS events
+FROM (VALUES
+  (PARSE_JSON('{"type":"order","customer":{"name":"Alice","id":7},"items":["Pizza","Pasta"],"total":24.50}')),
+  (PARSE_JSON('{"type":"review","customer":{"id":7,"name":"Alice"},"item":"Pizza","stars":5}'))
+) AS t(v)
+GROUP BY v['customer'];
 
--- Fails with: ValidationException: SQL validation failed. From line 2, column 46 to line 2, column 68: Cannot apply '=' to arguments of type '<VARIANT> = <CHAR(5)>'. Supported form(s): '<COMPARABLE_TYPE> = <COMPARABLE_TYPE>'
-SELECT event_id FROM restaurant_events WHERE event['type'] = 'order';
+-- Fails with: ValidationException: SQL validation failed. From line 3, column 7 to line 3, column 25: Cannot apply '=' to arguments of type '<VARIANT> = <CHAR(5)>'. Supported form(s): '<COMPARABLE_TYPE> = <COMPARABLE_TYPE>'
+SELECT v['total'] AS total
+FROM (VALUES (PARSE_JSON('{"type":"order","customer":{"name":"Alice","id":7},"items":["Pizza","Pasta"],"total":24.50}'))) AS t(v)
+WHERE v['type'] = 'order';
 
 -- Fails with: ValidationException: Invalid primary key 'PK_customer'. Column 'customer' of type VARIANT has no equality.
 CREATE TABLE customer_events (
